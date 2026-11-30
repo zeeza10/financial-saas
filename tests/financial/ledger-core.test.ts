@@ -249,7 +249,7 @@ describe('AUTHORIZATION_RBAC_RLS Permission catalog parity', () => {
   it('matches SQL permission seed in migration 0001', () => {
     const sqlPath = path.resolve(
       process.cwd(),
-      'supabase/migrations/0001_foundation_tenancy_rbac_audit.sql'
+      'supabase/migrations/20261126000001_foundation_tenancy_rbac_audit.sql'
     );
     const migrationSql = fs.readFileSync(sqlPath, 'utf8');
     const expectedBlock = generatePermissionCatalogSql();
