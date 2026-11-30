@@ -175,6 +175,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (
+      window.location.hash &&
+      (window.location.hash.includes('type=signup') || window.location.hash.includes('access_token='))
+    ) {
+      setAuthMessage('Email verified! Sign in with your email and password.');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
     void (async () => {
       try {
         const session = await apiClient.getSession();

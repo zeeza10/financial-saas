@@ -108,7 +108,10 @@ export class SupabaseAuthGateway implements AuthGateway {
 
   async signup(email: string, password: string, displayName: string): Promise<void> {
     const base = this.assertConfigured();
-    const res = await fetch(`${base}/auth/v1/signup`, {
+    const redirectQuery = this.env.APP_ORIGIN
+      ? `?redirect_to=${encodeURIComponent(this.env.APP_ORIGIN)}`
+      : '';
+    const res = await fetch(`${base}/auth/v1/signup${redirectQuery}`, {
       method: 'POST',
       headers: {
         apikey: this.env.SUPABASE_ANON_KEY,
