@@ -95,8 +95,19 @@ export interface AuthGateway {
 export class SupabaseAuthGateway implements AuthGateway {
   constructor(private readonly env: ApiEnv) {}
 
+  private assertConfigured(): string {
+    if (!this.env.SUPABASE_URL || !this.env.SUPABASE_ANON_KEY) {
+      throw new ApiDomainError(
+        503,
+        'Authentication service is not configured',
+        'Set SUPABASE_URL and SUPABASE_ANON_KEY in Cloudflare Worker Variables and Secrets.'
+      );
+    }
+    return this.env.SUPABASE_URL.replace(/\/$/, '');
+  }
+
   async signup(email: string, password: string, displayName: string): Promise<void> {
-    const base = this.env.SUPABASE_URL.replace(/\/$/, '');
+    const base = this.assertConfigured();
     const res = await fetch(`${base}/auth/v1/signup`, {
       method: 'POST',
       headers: {
@@ -121,7 +132,7 @@ export class SupabaseAuthGateway implements AuthGateway {
   }
 
   async loginWithPassword(email: string, password: string): Promise<AuthGatewayResult> {
-    const base = this.env.SUPABASE_URL.replace(/\/$/, '');
+    const base = this.assertConfigured();
     const res = await fetch(`${base}/auth/v1/token?grant_type=password`, {
       method: 'POST',
       headers: {
@@ -388,6 +399,13 @@ export function createApiApp(deps: ApiDeps = {}) {
     }
 
     const { data } = await parseStrictJson(c.req, LoginRequestSchema);
+    if (!env.COOKIE_SIGNING_SECRET || !env.CSRF_SECRET) {
+      throw new ApiDomainError(
+        503,
+        'Session secrets are not configured',
+        'Set COOKIE_SIGNING_SECRET and CSRF_SECRET in Cloudflare Worker Variables and Secrets.'
+      );
+    }
     const auth = deps.createAuthGateway ? deps.createAuthGateway(env) : new SupabaseAuthGateway(env);
     const result = await auth.loginWithPassword(data.email, data.password);
 
