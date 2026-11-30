@@ -215,6 +215,7 @@ export function App() {
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load organizations');
+        setTab('overview');
       }
     })();
   }, [user, activeOrgId]);
@@ -836,7 +837,7 @@ export function App() {
             />
           )}
 
-          {tab === 'overview' && (
+          {(tab === 'overview' || !activeOrg) && (
             <div className="lc-stack-lg">
               <section className="lc-card">
                 <div className="lc-page-head">

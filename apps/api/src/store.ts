@@ -449,7 +449,17 @@ export class SupabaseRpcStore implements DataStore {
     });
 
     if (!res.ok) {
-      if (res.status === 404) throw new ApiDomainError(404, 'Resource not found');
+      if (res.status === 404) {
+        const errText = await res.text().catch(() => '');
+        if (errText.includes('PGRST205') || errText.includes('schema cache')) {
+          throw new ApiDomainError(
+            503,
+            'Database schema is not initialized yet',
+            'Apply Supabase migrations (20261126000001..0003) in Supabase SQL Editor.'
+          );
+        }
+        throw new ApiDomainError(404, 'Resource not found');
+      }
       if (res.status === 403) throw new ApiDomainError(403, 'Forbidden');
       throw new ApiDomainError(502, 'Database request failed');
     }
