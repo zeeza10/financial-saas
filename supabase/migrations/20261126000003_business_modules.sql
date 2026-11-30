@@ -272,39 +272,52 @@ alter table public.attachments enable row level security;
 alter table public.attachments force row level security;
 
 -- Policies
+drop policy if exists invoices_bills_select on public.invoices_bills;
 create policy invoices_bills_select on public.invoices_bills
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists invoices_bills_insert on public.invoices_bills;
 create policy invoices_bills_insert on public.invoices_bills
   for insert to authenticated with check (private.has_permission(organization_id, 'transactions:draft'));
 
+drop policy if exists payment_alloc_select on public.payment_allocations;
 create policy payment_alloc_select on public.payment_allocations
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists payment_alloc_insert on public.payment_allocations;
 create policy payment_alloc_insert on public.payment_allocations
   for insert to authenticated with check (private.has_permission(organization_id, 'ledger:post'));
 
+drop policy if exists shareholding_select on public.shareholding_versions;
 create policy shareholding_select on public.shareholding_versions
   for select to authenticated using (private.has_permission(organization_id, 'profit_sharing:read'));
+drop policy if exists shareholding_insert on public.shareholding_versions;
 create policy shareholding_insert on public.shareholding_versions
   for insert to authenticated with check (private.has_permission(organization_id, 'profit_sharing:write'));
 
+drop policy if exists ps_agreements_select on public.profit_share_agreements;
 create policy ps_agreements_select on public.profit_share_agreements
   for select to authenticated using (private.has_permission(organization_id, 'profit_sharing:read'));
+drop policy if exists ps_agreements_insert on public.profit_share_agreements;
 create policy ps_agreements_insert on public.profit_share_agreements
   for insert to authenticated with check (private.has_permission(organization_id, 'profit_sharing:write'));
 
+drop policy if exists ps_lines_select on public.profit_share_lines;
 create policy ps_lines_select on public.profit_share_lines
   for select to authenticated using (private.has_permission(organization_id, 'profit_sharing:read'));
+drop policy if exists ps_lines_insert on public.profit_share_lines;
 create policy ps_lines_insert on public.profit_share_lines
   for insert to authenticated with check (private.has_permission(organization_id, 'profit_sharing:write'));
 
+drop policy if exists ps_dist_select on public.profit_distributions;
 create policy ps_dist_select on public.profit_distributions
   for select to authenticated using (
     private.has_permission(organization_id, 'profit_sharing:read')
     or private.has_permission(organization_id, 'profit_sharing:read_own')
   );
+drop policy if exists ps_dist_insert on public.profit_distributions;
 create policy ps_dist_insert on public.profit_distributions
   for insert to authenticated with check (private.has_permission(organization_id, 'profit_sharing:run'));
 
+drop policy if exists ps_dist_lines_select on public.profit_distribution_lines;
 create policy ps_dist_lines_select on public.profit_distribution_lines
   for select to authenticated using (
     private.has_permission(organization_id, 'profit_sharing:read')
@@ -319,30 +332,43 @@ create policy ps_dist_lines_select on public.profit_distribution_lines
       )
     )
   );
+drop policy if exists ps_dist_lines_insert on public.profit_distribution_lines;
 create policy ps_dist_lines_insert on public.profit_distribution_lines
   for insert to authenticated with check (private.has_permission(organization_id, 'profit_sharing:run'));
 
+drop policy if exists comp_select on public.compensation_arrangements;
 create policy comp_select on public.compensation_arrangements
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists comp_insert on public.compensation_arrangements;
 create policy comp_insert on public.compensation_arrangements
   for insert to authenticated with check (private.has_permission(organization_id, 'members:write'));
 
+drop policy if exists salary_runs_select on public.salary_runs;
 create policy salary_runs_select on public.salary_runs
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists salary_runs_insert on public.salary_runs;
 create policy salary_runs_insert on public.salary_runs
   for insert to authenticated with check (private.has_permission(organization_id, 'ledger:post'));
 
+drop policy if exists assets_select on public.assets;
 create policy assets_select on public.assets
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists assets_insert on public.assets;
 create policy assets_insert on public.assets
   for insert to authenticated with check (private.has_permission(organization_id, 'ledger:post'));
 
+drop policy if exists liabilities_select on public.liabilities;
 create policy liabilities_select on public.liabilities
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists liabilities_insert on public.liabilities;
 create policy liabilities_insert on public.liabilities
   for insert to authenticated with check (private.has_permission(organization_id, 'ledger:post'));
 
+drop policy if exists attachments_select on public.attachments;
 create policy attachments_select on public.attachments
   for select to authenticated using (private.has_permission(organization_id, 'organizations:read'));
+drop policy if exists attachments_insert on public.attachments;
 create policy attachments_insert on public.attachments
   for insert to authenticated with check (private.has_permission(organization_id, 'transactions:draft'));
+
+notify pgrst, 'reload schema';

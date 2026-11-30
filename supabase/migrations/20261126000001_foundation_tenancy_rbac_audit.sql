@@ -601,42 +601,52 @@ alter table public.support_access_grants enable row level security;
 alter table public.support_access_grants force row level security;
 
 -- Reference tables: authenticated read-only
+drop policy if exists plans_select on public.plans;
 create policy plans_select on public.plans
   for select to authenticated using (true);
 
+drop policy if exists permissions_select on public.permissions;
 create policy permissions_select on public.permissions
   for select to authenticated using (true);
 
+drop policy if exists role_permissions_select on public.role_permissions;
 create policy role_permissions_select on public.role_permissions
   for select to authenticated using (true);
 
 -- Tenant tables: strict organization-scoped policies (no anon access)
+drop policy if exists organizations_select on public.organizations;
 create policy organizations_select on public.organizations
   for select to authenticated
   using (private.has_permission(id, 'organizations:read'));
 
+drop policy if exists organizations_update on public.organizations;
 create policy organizations_update on public.organizations
   for update to authenticated
   using (private.has_permission(id, 'organizations:write'))
   with check (private.has_permission(id, 'organizations:write'));
 
+drop policy if exists org_modules_select on public.organization_modules;
 create policy org_modules_select on public.organization_modules
   for select to authenticated
   using (private.has_permission(organization_id, 'organizations:read'));
 
+drop policy if exists org_modules_update on public.organization_modules;
 create policy org_modules_update on public.organization_modules
   for update to authenticated
   using (private.has_permission(organization_id, 'organizations:write'))
   with check (private.has_permission(organization_id, 'organizations:write'));
 
+drop policy if exists parties_select on public.parties;
 create policy parties_select on public.parties
   for select to authenticated
   using (private.has_permission(organization_id, 'organizations:read'));
 
+drop policy if exists parties_insert on public.parties;
 create policy parties_insert on public.parties
   for insert to authenticated
   with check (private.has_permission(organization_id, 'members:write'));
 
+drop policy if exists org_members_select on public.org_members;
 create policy org_members_select on public.org_members
   for select to authenticated
   using (
@@ -644,32 +654,39 @@ create policy org_members_select on public.org_members
     or user_id = (select auth.uid())
   );
 
+drop policy if exists org_members_insert on public.org_members;
 create policy org_members_insert on public.org_members
   for insert to authenticated
   with check (private.has_permission(organization_id, 'members:write'));
 
+drop policy if exists org_members_update on public.org_members;
 create policy org_members_update on public.org_members
   for update to authenticated
   using (private.has_permission(organization_id, 'members:write'))
   with check (private.has_permission(organization_id, 'members:write'));
 
+drop policy if exists org_members_delete on public.org_members;
 create policy org_members_delete on public.org_members
   for delete to authenticated
   using (private.has_permission(organization_id, 'members:write'));
 
+drop policy if exists org_invitations_select on public.org_invitations;
 create policy org_invitations_select on public.org_invitations
   for select to authenticated
   using (private.has_permission(organization_id, 'members:read'));
 
+drop policy if exists org_invitations_insert on public.org_invitations;
 create policy org_invitations_insert on public.org_invitations
   for insert to authenticated
   with check (private.has_permission(organization_id, 'members:write'));
 
+drop policy if exists audit_events_select on public.audit_events;
 create policy audit_events_select on public.audit_events
   for select to authenticated
   using (private.has_permission(organization_id, 'audit:read'));
 
 -- Intentionally NO update/delete policies on audit_events, idempotency_keys, or outbox_events for authenticated users
+drop policy if exists idempotency_keys_select on public.idempotency_keys;
 create policy idempotency_keys_select on public.idempotency_keys
   for select to authenticated
   using (
@@ -677,10 +694,14 @@ create policy idempotency_keys_select on public.idempotency_keys
     and private.has_permission(organization_id, 'organizations:read')
   );
 
+drop policy if exists support_grants_select on public.support_access_grants;
 create policy support_grants_select on public.support_access_grants
   for select to authenticated
   using (private.has_permission(organization_id, 'audit:read'));
 
+drop policy if exists support_grants_insert on public.support_access_grants;
 create policy support_grants_insert on public.support_access_grants
   for insert to authenticated
   with check (private.has_permission(organization_id, 'organizations:write'));
+
+notify pgrst, 'reload schema';

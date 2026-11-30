@@ -624,48 +624,67 @@ alter table public.reconciliation_matches enable row level security;
 alter table public.reconciliation_matches force row level security;
 
 -- Policies
+drop policy if exists accounts_select on public.accounts;
 create policy accounts_select on public.accounts
   for select to authenticated using (private.has_permission(organization_id, 'accounts:read'));
+drop policy if exists accounts_insert on public.accounts;
 create policy accounts_insert on public.accounts
   for insert to authenticated with check (private.has_permission(organization_id, 'accounts:write'));
+drop policy if exists accounts_update on public.accounts;
 create policy accounts_update on public.accounts
   for update to authenticated
   using (private.has_permission(organization_id, 'accounts:write'))
   with check (private.has_permission(organization_id, 'accounts:write'));
 
+drop policy if exists periods_select on public.accounting_periods;
 create policy periods_select on public.accounting_periods
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists periods_insert on public.accounting_periods;
 create policy periods_insert on public.accounting_periods
   for insert to authenticated with check (private.has_permission(organization_id, 'period:close'));
 
 -- org_entry_sequences: no direct authenticated select/insert/update (managed strictly by rpc_post_journal_entry)
 
+drop policy if exists journal_entries_select on public.journal_entries;
 create policy journal_entries_select on public.journal_entries
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists journal_entries_insert on public.journal_entries;
 create policy journal_entries_insert on public.journal_entries
   for insert to authenticated with check (private.has_permission(organization_id, 'ledger:draft') and status = 'draft');
 
+drop policy if exists journal_lines_select on public.journal_lines;
 create policy journal_lines_select on public.journal_lines
   for select to authenticated using (private.has_permission(organization_id, 'reports:read'));
+drop policy if exists journal_lines_insert on public.journal_lines;
 create policy journal_lines_insert on public.journal_lines
   for insert to authenticated with check (private.has_permission(organization_id, 'ledger:draft'));
 
+drop policy if exists bank_accounts_select on public.bank_accounts;
 create policy bank_accounts_select on public.bank_accounts
   for select to authenticated using (private.has_permission(organization_id, 'banking:read'));
+drop policy if exists bank_accounts_insert on public.bank_accounts;
 create policy bank_accounts_insert on public.bank_accounts
   for insert to authenticated with check (private.has_permission(organization_id, 'banking:write'));
 
+drop policy if exists bank_tx_select on public.bank_transactions;
 create policy bank_tx_select on public.bank_transactions
   for select to authenticated using (private.has_permission(organization_id, 'banking:read'));
+drop policy if exists bank_tx_insert on public.bank_transactions;
 create policy bank_tx_insert on public.bank_transactions
   for insert to authenticated with check (private.has_permission(organization_id, 'transactions:import'));
 
+drop policy if exists reconciliations_select on public.reconciliations;
 create policy reconciliations_select on public.reconciliations
   for select to authenticated using (private.has_permission(organization_id, 'banking:read'));
+drop policy if exists reconciliations_insert on public.reconciliations;
 create policy reconciliations_insert on public.reconciliations
   for insert to authenticated with check (private.has_permission(organization_id, 'banking:write'));
 
+drop policy if exists rec_matches_select on public.reconciliation_matches;
 create policy rec_matches_select on public.reconciliation_matches
   for select to authenticated using (private.has_permission(organization_id, 'banking:read'));
+drop policy if exists rec_matches_insert on public.reconciliation_matches;
 create policy rec_matches_insert on public.reconciliation_matches
   for insert to authenticated with check (private.has_permission(organization_id, 'banking:write'));
+
+notify pgrst, 'reload schema';
