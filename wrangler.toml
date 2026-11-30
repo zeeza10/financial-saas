@@ -1,0 +1,22 @@
+name = "financial-saas"
+main = "apps/api/src/index.ts"
+compatibility_date = "2025-05-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[build]
+command = "npm run build"
+
+[assets]
+directory = "apps/web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/v1/*"]
+
+[vars]
+APP_ORIGIN = "https://financial-saas.zeeshan-m-personal.workers.dev"
+STORAGE_DRIVER = "r2"
+
+# Secrets (COOKIE_SIGNING_SECRET, CSRF_SECRET, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_JWKS_URL)
+# MUST be set via Cloudflare Dashboard -> Variables and Secrets or `wrangler secret put`.
+# NEVER add SUPABASE_SERVICE_ROLE_KEY to this Worker (AUTHORIZATION_RBAC_RLS.md §4).
