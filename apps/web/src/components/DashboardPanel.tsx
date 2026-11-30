@@ -11,6 +11,7 @@ import {
   Landmark,
   Layers,
   PiggyBank,
+  Plus,
   Receipt,
   TrendingDown,
   TrendingUp,
@@ -93,6 +94,7 @@ export interface DashboardPanelProps {
       | 'members'
       | 'audit'
   ) => void;
+  onQuickRecord?: (kind: 'expense' | 'investor' | 'sale' | 'invoice') => void;
 }
 
 export function DashboardPanel({
@@ -115,6 +117,7 @@ export function DashboardPanel({
   filterPartyId,
   onFilterChange,
   onNavigateTab,
+  onQuickRecord,
 }: DashboardPanelProps) {
   const [granularity, setGranularity] = useState<Granularity>('monthly');
   const decimals = getCurrencyDecimals(org.base_currency);
@@ -432,6 +435,24 @@ export function DashboardPanel({
             </select>
           </label>
         </div>
+
+        {onQuickRecord && (
+          <div className="lc-quick-bar" role="group" aria-label="Quick manual data entry">
+            <span className="muted" style={{ fontWeight: 600 }}>Quick Add Manual Entry:</span>
+            <button type="button" className="btn btn-sm" onClick={() => onQuickRecord('expense')}>
+              <Plus size={14} /> Record Expense
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onQuickRecord('investor')}>
+              <Plus size={14} /> Investor Cash In
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onQuickRecord('sale')}>
+              <Plus size={14} /> Sale / Journal Entry
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onQuickRecord('invoice')}>
+              <Plus size={14} /> Invoice / Supplier Bill
+            </button>
+          </div>
+        )}
       </section>
 
       {loading && !summary ? (

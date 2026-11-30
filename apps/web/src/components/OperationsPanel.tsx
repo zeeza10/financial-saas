@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Briefcase,
   Building2,
@@ -12,6 +12,7 @@ import {
   type AccountDto,
   type AssetDto,
   type InvoiceBillDto,
+  type JournalEntryDto,
   type LiabilityDto,
   type OrganizationDto,
   type PartyDto,
@@ -19,34 +20,42 @@ import {
 } from '@financial-saas/contracts';
 import { formatMinorUnits, money, parseMajorUnits } from '@financial-saas/ledger-core';
 import { apiClient } from '../apiClient.js';
-import { EmptyState, StatusBadge, badgeToneForStatus } from './ui/DesignSystem.js';
+import { EmptyState, PostingPreviewBox, StatusBadge, badgeToneForStatus } from './ui/DesignSystem.js';
+
+export type OpsSubTab = 'invoices' | 'expenses' | 'ebay' | 'people' | 'assets';
 
 interface OperationsPanelProps {
   org: OrganizationDto;
   accounts: AccountDto[];
   parties: PartyDto[];
   invoicesBills: InvoiceBillDto[];
+  entries: JournalEntryDto[];
   assets: AssetDto[];
   liabilities: LiabilityDto[];
+  initialSubTab?: OpsSubTab;
   onRefresh: () => Promise<void>;
   onError: (msg: string | null) => void;
   onNotify?: (title: string, detail?: string) => void;
 }
-
-type OpsSubTab = 'invoices' | 'expenses' | 'ebay' | 'people' | 'assets';
 
 export function OperationsPanel({
   org,
   accounts,
   parties,
   invoicesBills,
+  entries,
   assets,
   liabilities,
+  initialSubTab = 'invoices',
   onRefresh,
   onError,
   onNotify,
 }: OperationsPanelProps) {
-  const [subTab, setSubTab] = useState<OpsSubTab>('invoices');
+  const [subTab, setSubTab] = useState<OpsSubTab>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
   const [docSearch, setDocSearch] = useState('');
   const [partySearch, setPartySearch] = useState('');
 
@@ -88,6 +97,71 @@ export function OperationsPanel({
   const [assetCost, setAssetCost] = useState('');
   const [assetAccId, setAssetAccId] = useState('');
   const [assetPayAccId, setAssetPayAccId] = useState('');
+
+  // Auto-select sensible defaults so non-accountant users don't have to guess Debit vs Credit codes
+  useEffect(() => {
+    if (accounts.length === 0) return;
+    const defDebit =
+      ownerScope === 'personal'
+        ? accounts.find((a) => a.code === '3200') ?? accounts.find((a) => a.account_type === 'equity')
+        : accounts.find((a) => a.code === '5000') ?? accounts.find((a) => a.account_type === 'expense');
+    if (defDebit) setExpAccountId(defDebit.id);
+    const defPay =
+      paidFrom === 'personal_funds'
+        ? accounts.find((a) => a.code === '2300') ?? accounts.find((a) => a.account_type === 'liability')
+        : accounts.find((a) => a.code === '1000') ?? accounts.find((a) => a.account_type === 'asset');
+    if (defPay) setPayAccountId(defPay.id);
+  }, [accounts, ownerScope, paidFrom]);
+
+  useEffect(() => {
+    if (accounts.length === 0) return;
+    const defCat =
+      docKind === 'invoice'
+        ? accounts.find((a) => a.code === '4000') ?? accounts.find((a) => a.account_type === 'income')
+        : docKind === 'subscription'
+          ? accounts.find((a) => a.code === '5400') ?? accounts.find((a) => a.account_type === 'expense')
+          : accounts.find((a) => a.code === '5000') ?? accounts.find((a) => a.account_type === 'expense');
+    const defCtrl =
+      docKind === 'invoice'
+        ? accounts.find((a) => a.code === '1100') ?? accounts.find((a) => a.account_type === 'asset')
+        : accounts.find((a) => a.code === '2000') ?? accounts.find((a) => a.account_type === 'liability');
+    if (defCat) setDocCatAccId(defCat.id);
+    if (defCtrl) setDocCtrlAccId(defCtrl.id);
+  }, [accounts, docKind]);
+
+  useEffect(() => {
+    if (accounts.length === 0) return;
+    if (!ebayClearingId) {
+      const clr = accounts.find((a) => a.code === '1050') ?? accounts.find((a) => a.account_type === 'asset');
+      if (clr) setEbayClearingId(clr.id);
+    }
+    if (!ebaySalesId) {
+      const sls = accounts.find((a) => a.code === '4000') ?? accounts.find((a) => a.account_type === 'income');
+      if (sls) setEbaySalesId(sls.id);
+    }
+    if (!ebayFeesId) {
+      const fee = accounts.find((a) => a.code === '5100') ?? accounts.find((a) => a.account_type === 'expense');
+      if (fee) setEbayFeesId(fee.id);
+    }
+    if (!ebayBankId) {
+      const bnk = accounts.find((a) => a.code === '1000');
+      if (bnk) setEbayBankId(bnk.id);
+    }
+  }, [accounts, ebayClearingId, ebaySalesId, ebayFeesId, ebayBankId]);
+
+  const accLabel = (id: string) => {
+    const a = accounts.find((x) => x.id === id);
+    return a ? `${a.code} — ${a.name}` : '';
+  };
+
+  const expenseEntries = useMemo(() => {
+    const expIds = new Set(
+      accounts.filter((a) => a.account_type === 'expense' || a.code === '3200').map((a) => a.id)
+    );
+    return entries.filter((entry) =>
+      entry.lines.some((l) => l.side === 'debit' && expIds.has(l.account_id))
+    );
+  }, [accounts, entries]);
 
   const canPost = hasRolePermission(org.role, 'ledger:post');
   const canManageParties = hasRolePermission(org.role, 'members:write');
@@ -311,7 +385,9 @@ export function OperationsPanel({
                   <input required value={docAmt} onChange={(e) => setDocAmt(e.target.value)} placeholder="250.00" />
                 </label>
                 <label>
-                  Category Account (Expense/Asset/Income)
+                  {docKind === 'invoice'
+                    ? 'Income Category (Goes to CREDIT)'
+                    : 'Expense / Asset Category (Goes to DEBIT)'}
                   <select required value={docCatAccId} onChange={(e) => setDocCatAccId(e.target.value)}>
                     <option value="">Select category…</option>
                     {accounts.map((a) => (
@@ -320,7 +396,9 @@ export function OperationsPanel({
                   </select>
                 </label>
                 <label>
-                  AP/AR Control Account
+                  {docKind === 'invoice'
+                    ? 'Receivable Tracking Account (Goes to DEBIT)'
+                    : 'Payable Tracking Account (Goes to CREDIT)'}
                   <select required value={docCtrlAccId} onChange={(e) => setDocCtrlAccId(e.target.value)}>
                     <option value="">Select control…</option>
                     {accounts.filter((a) => a.account_type === 'asset' || a.account_type === 'liability').map((a) => (
@@ -332,6 +410,39 @@ export function OperationsPanel({
                   Purpose
                   <input required value={docPurpose} onChange={(e) => setDocPurpose(e.target.value)} placeholder="Inventory / software" />
                 </label>
+                <PostingPreviewBox
+                  lines={
+                    docKind === 'invoice'
+                      ? [
+                          {
+                            side: 'debit',
+                            accountLabel: docCtrlAccId ? accLabel(docCtrlAccId) : '',
+                            meaning: 'Customer owes you (Receivable ↑)',
+                            amountText: `${docAmt || '0.00'} ${org.base_currency}`,
+                          },
+                          {
+                            side: 'credit',
+                            accountLabel: docCatAccId ? accLabel(docCatAccId) : '',
+                            meaning: 'Income recorded (Accrual)',
+                            amountText: `${docAmt || '0.00'} ${org.base_currency}`,
+                          },
+                        ]
+                      : [
+                          {
+                            side: 'debit',
+                            accountLabel: docCatAccId ? accLabel(docCatAccId) : '',
+                            meaning: 'Expense / Cost recorded',
+                            amountText: `${docAmt || '0.00'} ${org.base_currency}`,
+                          },
+                          {
+                            side: 'credit',
+                            accountLabel: docCtrlAccId ? accLabel(docCtrlAccId) : '',
+                            meaning: 'You owe supplier (Payable ↑)',
+                            amountText: `${docAmt || '0.00'} ${org.base_currency}`,
+                          },
+                        ]
+                  }
+                />
                 <div className="lc-form-action">
                   <button type="submit" className="btn">Record Document</button>
                 </div>
@@ -396,80 +507,153 @@ export function OperationsPanel({
       )}
 
       {subTab === 'expenses' && (
-        <section className="lc-card">
-          <header className="lc-card-head">
-            <div>
-              <h3 className="lc-card-title">Record Expense (Company vs. Personal, BR-009)</h3>
-              <p className="lc-card-sub">Supports company spend, owner draws, and personal-card reimbursements with Due-to-Owner tracking.</p>
-            </div>
-          </header>
-          {!canPost ? (
-            <EmptyState
-              icon={<Briefcase size={20} />}
-              title="Read-only role"
-              description="Your organization role cannot post ledger expenses."
-            />
-          ) : (
-            <form className="lc-grid-form" onSubmit={handleRecordExpense}>
-              <label>
-                Date
-                <input type="date" required value={expDate} onChange={(e) => setExpDate(e.target.value)} />
-              </label>
-              <label>
-                Description
-                <input required value={expDesc} onChange={(e) => setExpDesc(e.target.value)} placeholder="Cloud hosting / Owner personal spend" />
-              </label>
-              <label>
-                Amount ({org.base_currency})
-                <input required value={expAmt} onChange={(e) => setExpAmt(e.target.value)} placeholder="50.00" />
-              </label>
-              <label>
-                Belongs To
-                <select value={ownerScope} onChange={(e) => setOwnerScope(e.target.value as 'company' | 'personal')}>
-                  <option value="company">Company</option>
-                  <option value="personal">Personal (Owner Draw / Due from Owner)</option>
-                </select>
-              </label>
-              <label>
-                Paid From
-                <select value={paidFrom} onChange={(e) => setPaidFrom(e.target.value as 'business_bank' | 'personal_funds')}>
-                  <option value="business_bank">Business Bank</option>
-                  <option value="personal_funds">Personal Funds (Due to Owner)</option>
-                </select>
-              </label>
-              <label>
-                Debit Account (Expense or Owner Draws)
-                <select required value={expAccountId} onChange={(e) => setExpAccountId(e.target.value)}>
-                  <option value="">Select account…</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.code} — {a.name} ({a.account_type})</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Credit Account (Bank or Due to Owner)
-                <select required value={payAccountId} onChange={(e) => setPayAccountId(e.target.value)}>
-                  <option value="">Select account…</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.code} — {a.name} ({a.account_type})</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Responsible Person (Optional)
-                <select value={expPartyId} onChange={(e) => setExpPartyId(e.target.value)}>
-                  <option value="">None</option>
-                  {parties.map((p) => (
-                    <option key={p.id} value={p.id}>{p.display_name}</option>
-                  ))}
-                </select>
-              </label>
-              <div className="lc-form-action">
-                <button type="submit" className="btn">Post Expense</button>
+        <div className="lc-stack-lg">
+          <section className="lc-card">
+            <header className="lc-card-head">
+              <div>
+                <h3 className="lc-card-title">Record Expense (Company vs. Personal, BR-009)</h3>
+                <p className="lc-card-sub">Supports company spend, owner draws, and personal-card reimbursements with Due-to-Owner tracking.</p>
               </div>
-            </form>
-          )}
-        </section>
+            </header>
+            {!canPost ? (
+              <EmptyState
+                icon={<Briefcase size={20} />}
+                title="Read-only role"
+                description="Your organization role cannot post ledger expenses."
+              />
+            ) : (
+              <form className="lc-grid-form" onSubmit={handleRecordExpense}>
+                <label>
+                  Date
+                  <input type="date" required value={expDate} onChange={(e) => setExpDate(e.target.value)} />
+                </label>
+                <label>
+                  Expense Head / Purpose
+                  <input required value={expDesc} onChange={(e) => setExpDesc(e.target.value)} placeholder="Cloud hosting / Shipping / Personal spend" />
+                </label>
+                <label>
+                  Amount ({org.base_currency})
+                  <input required value={expAmt} onChange={(e) => setExpAmt(e.target.value)} placeholder="50.00" />
+                </label>
+                <label>
+                  Belongs To
+                  <select value={ownerScope} onChange={(e) => setOwnerScope(e.target.value as 'company' | 'personal')}>
+                    <option value="company">Company Expense</option>
+                    <option value="personal">Personal (Owner Draw / Excluded from Profit)</option>
+                  </select>
+                </label>
+                <label>
+                  Paid From
+                  <select value={paidFrom} onChange={(e) => setPaidFrom(e.target.value as 'business_bank' | 'personal_funds')}>
+                    <option value="business_bank">Business Bank / Cash</option>
+                    <option value="personal_funds">Personal Funds (Company owes Owner)</option>
+                  </select>
+                </label>
+                <label>
+                  Expense Category / Head (Goes to DEBIT)
+                  <select required value={expAccountId} onChange={(e) => setExpAccountId(e.target.value)}>
+                    <option value="">Select account…</option>
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.code} — {a.name} ({a.account_type})</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Paid From Account (Goes to CREDIT)
+                  <select required value={payAccountId} onChange={(e) => setPayAccountId(e.target.value)}>
+                    <option value="">Select account…</option>
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.code} — {a.name} ({a.account_type})</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Responsible Person (Optional)
+                  <select value={expPartyId} onChange={(e) => setExpPartyId(e.target.value)}>
+                    <option value="">None</option>
+                    {parties.map((p) => (
+                      <option key={p.id} value={p.id}>{p.display_name}</option>
+                    ))}
+                  </select>
+                </label>
+                <PostingPreviewBox
+                  lines={[
+                    {
+                      side: 'debit',
+                      accountLabel: expAccountId ? accLabel(expAccountId) : '',
+                      meaning:
+                        ownerScope === 'personal'
+                          ? 'Personal draw (excluded from P&L)'
+                          : 'Expense recorded under this head',
+                      amountText: `${expAmt || '0.00'} ${org.base_currency}`,
+                    },
+                    {
+                      side: 'credit',
+                      accountLabel: payAccountId ? accLabel(payAccountId) : '',
+                      meaning:
+                        paidFrom === 'personal_funds'
+                          ? 'Company owes owner/partner ↑'
+                          : 'Bank / Cash paid out ↓',
+                      amountText: `${expAmt || '0.00'} ${org.base_currency}`,
+                    },
+                  ]}
+                />
+                <div className="lc-form-action">
+                  <button type="submit" className="btn">Post Expense</button>
+                </div>
+              </form>
+            )}
+          </section>
+
+          <section className="lc-card">
+            <header className="lc-card-head">
+              <div>
+                <h3 className="lc-card-title">Recorded Expenses Ledger</h3>
+                <p className="lc-card-sub">{expenseEntries.length} posted/draft expense entry(ies)</p>
+              </div>
+            </header>
+            {expenseEntries.length === 0 ? (
+              <EmptyState
+                icon={<Briefcase size={20} />}
+                title="No expenses recorded yet"
+                description="Post an expense above to track every cost by category and responsible person."
+              />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Entry #</th>
+                      <th>Date</th>
+                      <th>Purpose / Head</th>
+                      <th>Category (Debit)</th>
+                      <th className="num-col">Amount</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {expenseEntries.map((entry) => {
+                      const debLines = entry.lines.filter((l) => l.side === 'debit');
+                      const total = debLines.reduce((s, l) => s + BigInt(l.amount_minor), 0n);
+                      return (
+                        <tr key={entry.id}>
+                          <td className="mono">{entry.entry_no ? `#${entry.entry_no}` : 'Draft'}</td>
+                          <td>{entry.entry_date}</td>
+                          <td><strong>{entry.description}</strong></td>
+                          <td>{debLines.map((l) => accLabel(l.account_id)).join(', ')}</td>
+                          <td className="num-col mono-num">
+                            {formatMinorUnits(money(total.toString(), org.base_currency))} {org.base_currency}
+                          </td>
+                          <td><StatusBadge tone={badgeToneForStatus(entry.status)}>{entry.status}</StatusBadge></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {subTab === 'ebay' && (
@@ -501,7 +685,7 @@ export function OperationsPanel({
                 <input value={ebayFees} onChange={(e) => setEbayFees(e.target.value)} placeholder="13.00" />
               </label>
               <label>
-                Clearing Account
+                Clearing Account (Goes to DEBIT)
                 <select required value={ebayClearingId} onChange={(e) => setEbayClearingId(e.target.value)}>
                   <option value="">Select clearing…</option>
                   {accounts.filter((a) => a.account_type === 'asset').map((a) => (
@@ -510,7 +694,7 @@ export function OperationsPanel({
                 </select>
               </label>
               <label>
-                Sales Account
+                Sales Account (Goes to CREDIT)
                 <select required value={ebaySalesId} onChange={(e) => setEbaySalesId(e.target.value)}>
                   <option value="">Select sales…</option>
                   {accounts.filter((a) => a.account_type === 'income').map((a) => (
@@ -519,7 +703,7 @@ export function OperationsPanel({
                 </select>
               </label>
               <label>
-                Fees Expense Account
+                Fees Expense Account (Goes to DEBIT)
                 <select required value={ebayFeesId} onChange={(e) => setEbayFeesId(e.target.value)}>
                   <option value="">Select fees…</option>
                   {accounts.filter((a) => a.account_type === 'expense').map((a) => (
@@ -528,7 +712,7 @@ export function OperationsPanel({
                 </select>
               </label>
               <label>
-                Settle to Bank (Optional)
+                Settle Net Cash to Bank (Optional DEBIT)
                 <select value={ebayBankId} onChange={(e) => setEbayBankId(e.target.value)}>
                   <option value="">Leave in Clearing</option>
                   {accounts.filter((a) => a.account_type === 'asset').map((a) => (
@@ -536,6 +720,22 @@ export function OperationsPanel({
                   ))}
                 </select>
               </label>
+              <PostingPreviewBox
+                lines={[
+                  {
+                    side: 'debit',
+                    accountLabel: ebayBankId ? accLabel(ebayBankId) : accLabel(ebayClearingId),
+                    meaning: 'Net payout received ↑ (Plus fee DEBIT)',
+                    amountText: `${ebayGross || '0.00'} ${org.base_currency} gross`,
+                  },
+                  {
+                    side: 'credit',
+                    accountLabel: accLabel(ebaySalesId),
+                    meaning: 'Gross eBay sales recorded',
+                    amountText: `${ebayGross || '0.00'} ${org.base_currency}`,
+                  },
+                ]}
+              />
               <div className="lc-form-action">
                 <button type="submit" className="btn">Post eBay Payout</button>
               </div>

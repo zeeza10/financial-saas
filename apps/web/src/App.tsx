@@ -49,7 +49,7 @@ import type { ProfitAndLossSummary } from '@financial-saas/ledger-core';
 import { apiClient, type SessionUser } from './apiClient.js';
 import { LedgerPanel } from './components/LedgerPanel.js';
 import { BankingPanel } from './components/BankingPanel.js';
-import { OperationsPanel } from './components/OperationsPanel.js';
+import { OperationsPanel, type OpsSubTab } from './components/OperationsPanel.js';
 import { InvestorsPayrollPanel } from './components/InvestorsPayrollPanel.js';
 import { DashboardPanel } from './components/DashboardPanel.js';
 import { ReportsPanel } from './components/ReportsPanel.js';
@@ -90,6 +90,7 @@ export function App() {
   const [orgs, setOrgs] = useState<OrganizationDto[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   const [tab, setTab] = useState<ActiveTab>('dashboard');
+  const [opsSubTab, setOpsSubTab] = useState<OpsSubTab>('invoices');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -797,6 +798,19 @@ export function App() {
                 setFilterPartyId(next.partyId);
               }}
               onNavigateTab={setTab}
+              onQuickRecord={(kind) => {
+                if (kind === 'expense') {
+                  setOpsSubTab('expenses');
+                  setTab('operations');
+                } else if (kind === 'invoice') {
+                  setOpsSubTab('invoices');
+                  setTab('operations');
+                } else if (kind === 'investor') {
+                  setTab('investors');
+                } else {
+                  setTab('journals');
+                }
+              }}
             />
           )}
 
@@ -933,8 +947,10 @@ export function App() {
               accounts={accounts}
               parties={parties}
               invoicesBills={invoicesBills}
+              entries={entries}
               assets={assets}
               liabilities={liabilities}
+              initialSubTab={opsSubTab}
               onRefresh={refreshActiveOrgData}
               onError={setError}
               onNotify={(title, detail) => pushToast(title, detail)}

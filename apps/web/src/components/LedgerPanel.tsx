@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   BookOpen,
   CalendarClock,
@@ -23,9 +23,83 @@ import { apiClient } from '../apiClient.js';
 import {
   ConfirmModal,
   EmptyState,
+  PostingPreviewBox,
   StatusBadge,
   badgeToneForStatus,
 } from './ui/DesignSystem.js';
+
+type GuidedPreset = 'sale' | 'expense' | 'investor' | 'owner_draw' | 'custom';
+
+const GUIDED_META: Record<
+  GuidedPreset,
+  {
+    label: string;
+    debitTitle: string;
+    creditTitle: string;
+    debitMeaning: string;
+    creditMeaning: string;
+    defaultDebitCode: string;
+    defaultCreditCode: string;
+    debitTypes: AccountTypeDto[];
+    creditTypes: AccountTypeDto[];
+  }
+> = {
+  sale: {
+    label: 'Money Received / Sale',
+    debitTitle: 'Received Into Bank / Cash (Goes to DEBIT)',
+    creditTitle: 'Income Category / Source (Goes to CREDIT)',
+    debitMeaning: 'Money coming IN ↑ (Asset increases)',
+    creditMeaning: 'Income earned (Revenue increases)',
+    defaultDebitCode: '1000',
+    defaultCreditCode: '4000',
+    debitTypes: ['asset'],
+    creditTypes: ['income', 'asset'],
+  },
+  expense: {
+    label: 'Business Expense Paid',
+    debitTitle: 'Expense Purpose / Category (Goes to DEBIT)',
+    creditTitle: 'Paid From Bank / Cash (Goes to CREDIT)',
+    debitMeaning: 'Expense recorded (Cost increases)',
+    creditMeaning: 'Money going OUT ↓ (Bank decreases)',
+    defaultDebitCode: '5000',
+    defaultCreditCode: '1000',
+    debitTypes: ['expense', 'asset'],
+    creditTypes: ['asset', 'liability'],
+  },
+  investor: {
+    label: 'Investor Funds Received',
+    debitTitle: 'Receiving Bank Account (Goes to DEBIT)',
+    creditTitle: 'Investor Equity or Loan Account (Goes to CREDIT)',
+    debitMeaning: 'Cash deposited into Bank ↑',
+    creditMeaning: 'Investor Equity / Loan obligation ↑',
+    defaultDebitCode: '1000',
+    defaultCreditCode: '3000',
+    debitTypes: ['asset'],
+    creditTypes: ['equity', 'liability'],
+  },
+  owner_draw: {
+    label: 'Owner Draw / Personal Withdrawal',
+    debitTitle: 'Owner Draw / Personal Account (Goes to DEBIT)',
+    creditTitle: 'Paid From Business Bank (Goes to CREDIT)',
+    debitMeaning: 'Tracked outside company profit',
+    creditMeaning: 'Money going OUT ↓ (Bank decreases)',
+    defaultDebitCode: '3200',
+    defaultCreditCode: '1000',
+    debitTypes: ['equity', 'asset'],
+    creditTypes: ['asset'],
+  },
+  custom: {
+    label: 'Custom Double-Entry (Manual)',
+    debitTitle: 'Debit Account (Goes to DEBIT)',
+    creditTitle: 'Credit Account (Goes to CREDIT)',
+    debitMeaning: 'Debit side of journal entry',
+    creditMeaning: 'Credit side of journal entry',
+    defaultDebitCode: '1000',
+    defaultCreditCode: '4000',
+    debitTypes: ['asset', 'liability', 'equity', 'income', 'expense'],
+    creditTypes: ['asset', 'liability', 'equity', 'income', 'expense'],
+  },
+};
 
 interface LedgerPanelProps {
   org: OrganizationDto;
@@ -61,6 +135,7 @@ export function LedgerPanel({
 
   // Journal Drafts
   const [showDraftForm, setShowDraftForm] = useState(false);
+  const [guidedPreset, setGuidedPreset] = useState<GuidedPreset>('sale');
   const [journalSearch, setJournalSearch] = useState('');
   const [journalStatus, setJournalStatus] = useState<'all' | 'posted' | 'draft'>('all');
   const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
@@ -70,6 +145,20 @@ export function LedgerPanel({
   const [amountDecimal, setAmountDecimal] = useState('');
   const [reverseTargetId, setReverseTargetId] = useState<string | null>(null);
   const [reverseReason, setReverseReason] = useState('');
+
+  const presetMeta = GUIDED_META[guidedPreset];
+
+  useEffect(() => {
+    if (accounts.length === 0) return;
+    const defDebit =
+      accounts.find((a) => a.code === presetMeta.defaultDebitCode) ??
+      accounts.find((a) => presetMeta.debitTypes.includes(a.account_type));
+    const defCredit =
+      accounts.find((a) => a.code === presetMeta.defaultCreditCode) ??
+      accounts.find((a) => presetMeta.creditTypes.includes(a.account_type));
+    if (defDebit) setDebitAccountId(defDebit.id);
+    if (defCredit) setCreditAccountId(defCredit.id);
+  }, [guidedPreset, accounts, presetMeta]);
 
   // Periods
   const [showPeriodForm, setShowPeriodForm] = useState(false);
@@ -138,8 +227,7 @@ export function LedgerPanel({
     }
   }
 
-  async function handleCreateDraft(e: FormEvent) {
-    e.preventDefault();
+  async function submitJournal(postImmediately: boolean) {
     onError(null);
     try {
       const parsed = parseMajorUnits(amountDecimal, org.base_currency);
@@ -148,7 +236,7 @@ export function LedgerPanel({
         return;
       }
       const amtStr = parsed.amountMinor.toString();
-      await apiClient.createJournalDraft(org.id, {
+      const created = await apiClient.createJournalDraft(org.id, {
         entry_date: entryDate,
         description,
         kind: 'standard',
@@ -158,14 +246,25 @@ export function LedgerPanel({
           { account_id: creditAccountId, side: 'credit', amount_minor: amtStr, currency: org.base_currency },
         ],
       });
+      if (postImmediately && canPost) {
+        await apiClient.postJournalEntry(org.id, created.id);
+      }
       setDescription('');
       setAmountDecimal('');
       setShowDraftForm(false);
       await onRefresh();
-      onNotify?.('Journal draft saved', 'Review and post when ready');
+      onNotify?.(
+        postImmediately && canPost ? 'Entry saved & posted' : 'Journal draft saved',
+        postImmediately && canPost ? 'Dashboard and statements updated' : 'Review and post when ready'
+      );
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to create journal draft');
     }
+  }
+
+  async function handleCreateDraft(e: FormEvent) {
+    e.preventDefault();
+    await submitJournal(canPost);
   }
 
   async function handlePost(entryId: string) {
@@ -399,45 +498,91 @@ export function LedgerPanel({
                 className="btn"
                 onClick={() => setShowDraftForm((v) => !v)}
               >
-                <Plus size={15} /> {showDraftForm ? 'Close Form' : 'New Journal Draft'}
+                <Plus size={15} /> {showDraftForm ? 'Close Form' : 'New Transaction / Entry'}
               </button>
             )}
           </div>
 
           {canDraft && showDraftForm && (
             <form className="lc-subpanel lc-grid-form" onSubmit={handleCreateDraft}>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <div className="muted" style={{ marginBottom: '0.4rem', fontWeight: 600 }}>
+                  1. Choose what happened — the system tells you what goes to Debit vs. Credit:
+                </div>
+                <div className="lc-segmented" role="group" aria-label="Guided transaction preset">
+                  {(Object.keys(GUIDED_META) as GuidedPreset[]).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`lc-seg-btn ${guidedPreset === key ? 'active' : ''}`}
+                      onClick={() => setGuidedPreset(key)}
+                    >
+                      {GUIDED_META[key].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <label>
                 Date
                 <input type="date" required value={entryDate} onChange={(e) => setEntryDate(e.target.value)} />
               </label>
               <label>
-                Description
-                <input required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="eBay order payout" />
+                Purpose / Description
+                <input required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Offline wholesale order / Office rent" />
               </label>
               <label>
                 Amount ({org.base_currency})
                 <input required value={amountDecimal} onChange={(e) => setAmountDecimal(e.target.value)} placeholder="100.00" />
               </label>
               <label>
-                Debit Account
+                {presetMeta.debitTitle}
                 <select required value={debitAccountId} onChange={(e) => setDebitAccountId(e.target.value)}>
                   <option value="">Select debit account…</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
-                  ))}
+                  {accounts
+                    .filter((a) => presetMeta.debitTypes.includes(a.account_type))
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
+                    ))}
                 </select>
               </label>
               <label>
-                Credit Account
+                {presetMeta.creditTitle}
                 <select required value={creditAccountId} onChange={(e) => setCreditAccountId(e.target.value)}>
                   <option value="">Select credit account…</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
-                  ))}
+                  {accounts
+                    .filter((a) => presetMeta.creditTypes.includes(a.account_type))
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
+                    ))}
                 </select>
               </label>
-              <div className="lc-form-action">
-                <button type="submit" className="btn">Save Draft</button>
+              <PostingPreviewBox
+                lines={[
+                  {
+                    side: 'debit',
+                    accountLabel: debitAccountId ? accountLabel(debitAccountId) : '',
+                    meaning: presetMeta.debitMeaning,
+                    amountText: `${amountDecimal || '0.00'} ${org.base_currency}`,
+                  },
+                  {
+                    side: 'credit',
+                    accountLabel: creditAccountId ? accountLabel(creditAccountId) : '',
+                    meaning: presetMeta.creditMeaning,
+                    amountText: `${amountDecimal || '0.00'} ${org.base_currency}`,
+                  },
+                ]}
+              />
+              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {canPost && (
+                  <button type="submit" className="btn">Save &amp; Post Now</button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void submitJournal(false)}
+                >
+                  Save as Draft
+                </button>
               </div>
             </form>
           )}

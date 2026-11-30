@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { PieChart, PiggyBank, Users } from 'lucide-react';
 import {
   hasRolePermission,
@@ -12,7 +12,7 @@ import {
 } from '@financial-saas/contracts';
 import { formatMinorUnits, money, parseMajorUnits } from '@financial-saas/ledger-core';
 import { apiClient } from '../apiClient.js';
-import { EmptyState, StatusBadge, badgeToneForStatus } from './ui/DesignSystem.js';
+import { EmptyState, PostingPreviewBox, StatusBadge, badgeToneForStatus } from './ui/DesignSystem.js';
 
 interface InvestorsPayrollPanelProps {
   org: OrganizationDto;
@@ -46,11 +46,29 @@ export function InvestorsPayrollPanel({
   // Investor contribution
   const [invPartyId, setInvPartyId] = useState('');
   const [treatment, setTreatment] = useState<'equity' | 'loan'>('equity');
+  const [invPurpose, setInvPurpose] = useState('');
   const [grossAmt, setGrossAmt] = useState('');
   const [wireFee, setWireFee] = useState('0.00');
   const [bankAccId, setBankAccId] = useState('');
   const [capAccId, setCapAccId] = useState('');
   const [feeAccId, setFeeAccId] = useState('');
+
+  useEffect(() => {
+    if (accounts.length === 0) return;
+    if (!bankAccId) {
+      const defBank = accounts.find((a) => a.code === '1000') ?? accounts.find((a) => a.account_type === 'asset');
+      if (defBank) setBankAccId(defBank.id);
+    }
+    const targetCapCode = treatment === 'equity' ? '3000' : '2200';
+    const defCap =
+      accounts.find((a) => a.code === targetCapCode) ??
+      accounts.find((a) => a.account_type === (treatment === 'equity' ? 'equity' : 'liability'));
+    if (defCap) setCapAccId(defCap.id);
+    if (!feeAccId) {
+      const defFee = accounts.find((a) => a.code === '5300') ?? accounts.find((a) => a.account_type === 'expense');
+      if (defFee) setFeeAccId(defFee.id);
+    }
+  }, [accounts, treatment, bankAccId, feeAccId]);
 
   // Profit sharing agreement
   const [agrName, setAgrName] = useState('');
@@ -101,9 +119,10 @@ export function InvestorsPayrollPanel({
         bank_account_id: bankAccId,
         capital_or_loan_account_id: capAccId,
         ...(fee.amountMinor > 0n && feeAccId ? { fee_account_id: feeAccId } : {}),
-        description: `Investor ${treatment} contribution`,
+        description: invPurpose.trim() || `Investor ${treatment} contribution`,
       });
       setGrossAmt('');
+      setInvPurpose('');
       await onRefresh();
       onNotify?.('Contribution posted', `Recorded as ${treatment}`);
     } catch (err) {
@@ -262,6 +281,14 @@ export function InvestorsPayrollPanel({
                   </select>
                 </label>
                 <label>
+                  Purpose / Head (Under which head?)
+                  <input
+                    value={invPurpose}
+                    onChange={(e) => setInvPurpose(e.target.value)}
+                    placeholder="e.g. Electronics stock batch / Working capital"
+                  />
+                </label>
+                <label>
                   Gross Amount ({org.base_currency})
                   <input required value={grossAmt} onChange={(e) => setGrossAmt(e.target.value)} placeholder="10000.00" />
                 </label>
@@ -270,7 +297,7 @@ export function InvestorsPayrollPanel({
                   <input value={wireFee} onChange={(e) => setWireFee(e.target.value)} />
                 </label>
                 <label>
-                  Receiving Bank Account
+                  Receiving Bank Account (Goes to DEBIT)
                   <select required value={bankAccId} onChange={(e) => setBankAccId(e.target.value)}>
                     <option value="">Select bank…</option>
                     {accounts.filter((a) => a.account_type === 'asset').map((a) => (
@@ -279,7 +306,7 @@ export function InvestorsPayrollPanel({
                   </select>
                 </label>
                 <label>
-                  Capital / Loan Account
+                  Investor Equity / Loan Account (Goes to CREDIT)
                   <select required value={capAccId} onChange={(e) => setCapAccId(e.target.value)}>
                     <option value="">Select equity/loan…</option>
                     {accounts.filter((a) => a.account_type === 'equity' || a.account_type === 'liability').map((a) => (
@@ -288,7 +315,7 @@ export function InvestorsPayrollPanel({
                   </select>
                 </label>
                 <label>
-                  Fee Expense Account (if fee &gt; 0)
+                  Fee Expense Account (Goes to DEBIT if fee &gt; 0)
                   <select value={feeAccId} onChange={(e) => setFeeAccId(e.target.value)}>
                     <option value="">Optional…</option>
                     {accounts.filter((a) => a.account_type === 'expense').map((a) => (
@@ -296,6 +323,28 @@ export function InvestorsPayrollPanel({
                     ))}
                   </select>
                 </label>
+                <PostingPreviewBox
+                  lines={[
+                    {
+                      side: 'debit',
+                      accountLabel: (() => {
+                        const a = accounts.find((x) => x.id === bankAccId);
+                        return a ? `${a.code} — ${a.name}` : '';
+                      })(),
+                      meaning: 'Cash deposited into business bank ↑',
+                      amountText: `${grossAmt || '0.00'} ${org.base_currency}`,
+                    },
+                    {
+                      side: 'credit',
+                      accountLabel: (() => {
+                        const a = accounts.find((x) => x.id === capAccId);
+                        return a ? `${a.code} — ${a.name}` : '';
+                      })(),
+                      meaning: treatment === 'equity' ? 'Investor ownership capital ↑' : 'Investor loan payable ↑',
+                      amountText: `${grossAmt || '0.00'} ${org.base_currency}`,
+                    },
+                  ]}
+                />
                 <div className="lc-form-action">
                   <button type="submit" className="btn">Post Contribution</button>
                 </div>

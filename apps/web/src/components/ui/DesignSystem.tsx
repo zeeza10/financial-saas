@@ -349,3 +349,41 @@ export function calcPctChange(current: number, previous: number): number | null 
   }
   return ((current - previous) / Math.abs(previous)) * 100;
 }
+
+export interface PreviewLine {
+  side: 'debit' | 'credit';
+  accountLabel: string;
+  meaning: string;
+  amountText: string;
+}
+
+export function PostingPreviewBox({
+  title = 'Accounting Preview — What goes to Debit vs. Credit',
+  lines,
+}: {
+  title?: string;
+  lines: PreviewLine[];
+}) {
+  if (lines.length === 0) return null;
+  return (
+    <div className="lc-preview-box" role="region" aria-label="Accounting entry preview">
+      <div className="lc-preview-title">{title}</div>
+      <div className="lc-preview-grid">
+        {lines.map((l, idx) => (
+          <div key={`${l.side}-${idx}`} className={`lc-preview-row lc-preview-${l.side}`}>
+            <div className="lc-preview-badge-col">
+              <span className={`lc-side-tag ${l.side === 'debit' ? 'dr' : 'cr'}`}>
+                {l.side === 'debit' ? 'GOES TO DEBIT (DR)' : 'GOES TO CREDIT (CR)'}
+              </span>
+              <span className="muted">{l.meaning}</span>
+            </div>
+            <div className="lc-preview-acc">
+              <strong>{l.accountLabel || 'Select an account…'}</strong>
+              <span className="mono-num">{l.amountText}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
