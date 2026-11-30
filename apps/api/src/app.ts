@@ -130,7 +130,20 @@ export class SupabaseAuthGateway implements AuthGateway {
           'Signup email rate limit exceeded; confirm a user in Supabase Dashboard or try later'
         );
       }
-      throw new ApiDomainError(400, 'Unable to register account');
+      if (res.status === 401) {
+        throw new ApiDomainError(
+          503,
+          'Supabase URL or Anon Key mismatch in Cloudflare settings'
+        );
+      }
+      const errBody = (await res.json().catch(() => null)) as
+        | { msg?: string; error_description?: string; message?: string }
+        | null;
+      const reason = errBody?.msg || errBody?.error_description || errBody?.message;
+      throw new ApiDomainError(
+        400,
+        reason ? `Unable to register account: ${reason}` : 'Unable to register account'
+      );
     }
   }
 
